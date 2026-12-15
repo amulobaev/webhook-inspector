@@ -1,206 +1,88 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Webhook Inspector</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Syne:wght@400;600;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/style.css">
-  <script>
-    const saved = localStorage.getItem('theme');
-    if (saved === 'dark') document.documentElement.setAttribute('data-theme', 'dark');
-  </script>
+  <link rel="icon" href="/static/mark.svg">
+  <link rel="stylesheet" href="/static/style.css?v=2">
+  <script src="/static/app.js?v=2" defer></script>
 </head>
 <body>
-
-<header>
-  <div class="logo">WEBHOOK<span>.</span>INSPECTOR</div>
-  <span class="badge">LIVE</span>
-  <div class="ws-status">
-    <div class="ws-dot" id="ws-dot"></div>
-    <span id="ws-label">connecting…</span>
-  </div>
-  <button class="btn-theme" id="btn-theme" onclick="toggleTheme()" title="Toggle theme"></button>
-  <button class="btn-clear" onclick="clearAll()">✕ Clear</button>
-</header>
-
-<div class="main">
-  <div class="sidebar">
-    <div class="sidebar-header">
-      Requests
-      <span id="req-count">0</span>
+  <svg class="icons" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="copy" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a2 2 0 0 0 2 2"/></symbol>
+    <symbol id="send" viewBox="0 0 24 24"><path d="m21 3-7 18-3-8-8-3 18-7Zm0 0L11 13"/></symbol>
+    <symbol id="moon" viewBox="0 0 24 24"><path d="M21 13A9 9 0 1 1 11 3a7 7 0 0 0 10 10Z"/></symbol>
+    <symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1"/></symbol>
+    <symbol id="bin" viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3m-10 0 1 15h12l1-15m-9 4v7m4-7v7"/></symbol>
+    <symbol id="search" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></symbol>
+    <symbol id="inbox" viewBox="0 0 24 24"><path d="M3 13 6 4h12l3 9v7H3v-7Zm0 0h6l1 3h4l1-3h6"/></symbol>
+  </svg>
+  <header>
+    <div class="wrap row">
+      <img src="/static/mark.svg" alt="" width="34" height="34">
+      <h1>Webhook Inspector</h1>
+      <span id="status" role="status">Connecting</span>
+      <button id="theme" class="icon" aria-label="Toggle dark mode" title="Toggle dark mode">
+        <svg><use href="#moon"/></svg>
+      </button>
     </div>
-    <div id="request-list">
-      <div class="empty-state" id="empty-state">
-        <div class="empty-icon">⚡</div>
-        <p>Waiting for requests…</p>
-        <div class="endpoint-hint" id="endpoint-display">POST /hook/your-path</div>
+  </header>
+  <main class="wrap">
+    <section class="endpoint row" aria-label="Webhook endpoint">
+      <div>
+        <h2>Webhook URL</h2>
+        <code id="url"></code>
       </div>
-    </div>
-  </div>
-
-  <div class="detail" id="detail">
-    <div class="no-selection">
-      <div class="no-selection-icon">◈</div>
-      Select a request to inspect
-    </div>
-  </div>
-</div>
-
-<script>
-  let requests = [];
-  let selectedId = null;
-  let ws;
-
-  function applyTheme(theme) {
-    if (theme === 'dark') {
-      document.documentElement.setAttribute('data-theme', 'dark');
-      document.getElementById('btn-theme').textContent = '☀️';
-    } else {
-      document.documentElement.removeAttribute('data-theme');
-      document.getElementById('btn-theme').textContent = '🌙';
-    }
-    localStorage.setItem('theme', theme);
-  }
-
-  function toggleTheme() {
-    const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
-    applyTheme(isDark ? 'light' : 'dark');
-  }
-
-  applyTheme(localStorage.getItem('theme') || 'light');
-
-  function initWS() {
-    const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-    ws = new WebSocket(`${proto}://${location.host}/ws`);
-    ws.onopen = () => {
-      document.getElementById('ws-dot').classList.add('connected');
-      document.getElementById('ws-label').textContent = 'connected';
-    };
-    ws.onclose = () => {
-      document.getElementById('ws-dot').classList.remove('connected');
-      document.getElementById('ws-label').textContent = 'reconnecting…';
-      setTimeout(initWS, 2000);
-    };
-    ws.onmessage = (e) => {
-      const msg = JSON.parse(e.data);
-      if (msg.type === 'history') {
-        requests = msg.requests;
-        renderList();
-      } else if (msg.type === 'new_request') {
-        requests.unshift(msg.request);
-        if (requests.length > 100) requests.pop();
-        renderList(msg.request.id);
-        if (!selectedId) selectRequest(msg.request.id);
-      }
-    };
-  }
-
-  function renderList(flashId) {
-    const list = document.getElementById('request-list');
-    if (requests.length === 0) {
-      list.innerHTML = '';
-      list.appendChild(document.getElementById('empty-state'));
-      document.getElementById('req-count').textContent = '0';
-      return;
-    }
-    document.getElementById('req-count').textContent = requests.length;
-    list.innerHTML = requests.map(r => `
-      <div class="req-item ${r.id === selectedId ? 'active' : ''} ${r.id === flashId ? 'new-flash' : ''}"
-           onclick="selectRequest('${r.id}')" data-id="${r.id}">
-        <span class="method-badge ${r.method}">${r.method}</span>
-        <span class="req-path">${escHtml(r.path)}</span>
-        <span class="req-time">${formatTime(r.timestamp)}</span>
-        <span class="req-client">${escHtml(r.client)}</span>
-      </div>
-    `).join('');
-  }
-
-  function selectRequest(id) {
-    selectedId = id;
-    const r = requests.find(x => x.id === id);
-    if (!r) return;
-    document.querySelectorAll('.req-item').forEach(el => {
-      el.classList.toggle('active', el.dataset.id === id);
-    });
-    const queryRows = Object.entries(r.query).length
-      ? Object.entries(r.query).map(([k, v]) => `<tr><td>${escHtml(k)}</td><td>${escHtml(v)}</td></tr>`).join('')
-      : '<tr><td colspan="2" style="color:var(--muted)">—</td></tr>';
-    const headerRows = Object.entries(r.headers)
-      .map(([k, v]) => `<tr><td>${escHtml(k)}</td><td>${escHtml(v)}</td></tr>`).join('');
-    const bodyContent = r.body_parsed
-      ? `<pre class="code">${escHtml(JSON.stringify(r.body_parsed, null, 2))}</pre>`
-      : r.body_raw
-        ? `<pre class="code">${escHtml(r.body_raw)}</pre>`
-        : `<span style="color:var(--muted);font-size:13px">— empty body —</span>`;
-    document.getElementById('detail').innerHTML = `
-      <div class="section">
-        <div class="section-title">Overview</div>
-        <div class="section-body">
-          <div class="meta-grid">
-            <span class="meta-key">Method</span>
-            <span class="meta-val"><span class="method-badge ${r.method}">${r.method}</span></span>
-            <span class="meta-key">Path</span>
-            <span class="meta-val">${escHtml(r.path)}</span>
-            <span class="meta-key">Time (UTC)</span>
-            <span class="meta-val">${r.timestamp}</span>
-            <span class="meta-key">Client IP</span>
-            <span class="meta-val">${escHtml(r.client)}</span>
-            <span class="meta-key">Body type</span>
-            <span class="meta-val">${r.body_parsed ? '<span class="tag">JSON</span>' : (r.body_raw ? '<span class="tag">raw</span>' : '—')}</span>
+      <button id="copy-url"><svg><use href="#copy"/></svg>Copy URL</button>
+      <button id="test" class="primary" disabled><svg><use href="#send"/></svg>Send test</button>
+    </section>
+    <div class="workspace">
+      <section class="sidebar" aria-label="Request history">
+        <div class="row heading">
+          <h2>Requests</h2><span id="count">0</span>
+          <button id="clear" class="quiet" title="Clear history for all viewers" disabled>
+            <svg><use href="#bin"/></svg>Clear
+          </button>
+        </div>
+        <label class="filter row">
+          <svg><use href="#search"/></svg>
+          <input type="search" id="filter" placeholder="Filter by method or path" aria-label="Filter by method or path">
+        </label>
+        <div id="list"></div>
+        <p id="empty">No requests yet</p>
+      </section>
+      <section class="inspector" aria-label="Request details">
+        <div id="intro">
+          <svg><use href="#inbox"/></svg>
+          <h2>Waiting for a webhook</h2>
+          <p>Send a request to the URL above or choose <strong>Send test</strong> to inspect a sample event.</p>
+        </div>
+        <div id="details" hidden>
+          <div class="summary">
+            <div class="row"><span id="method" class="badge"></span><h2 id="path"></h2></div>
+            <div class="metadata row"><time id="time"></time><span id="client"></span><span id="size"></span></div>
           </div>
+          <nav class="row" aria-label="Request sections">
+            <button data-section="body" aria-pressed="true">Body</button>
+            <button data-section="headers">Headers <span id="headers-count"></span></button>
+            <button data-section="query">Query <span id="query-count"></span></button>
+          </nav>
+          <div id="body">
+            <div class="row tools">
+              <span id="format"></span>
+              <button id="raw" class="quiet" aria-pressed="false">Raw</button>
+              <button id="copy-body" class="quiet" title="Copy original body">
+                <svg><use href="#copy"/></svg>Copy
+              </button>
+            </div>
+            <pre id="payload"></pre>
+          </div>
+          <dl id="fields" hidden></dl>
         </div>
-      </div>
-      <div class="section">
-        <div class="section-title">
-          Body
-          <button class="copy-btn" onclick="copyText(${escAttr(r.body_raw)})">Copy</button>
-        </div>
-        <div class="section-body">${bodyContent}</div>
-      </div>
-      <div class="section">
-        <div class="section-title">Query Params</div>
-        <div class="section-body" style="padding:0"><table class="kv">${queryRows}</table></div>
-      </div>
-      <div class="section">
-        <div class="section-title">Headers</div>
-        <div class="section-body" style="padding:0"><table class="kv">${headerRows}</table></div>
-      </div>
-    `;
-  }
-
-  function clearAll() {
-    requests = [];
-    selectedId = null;
-    renderList();
-    document.getElementById('detail').innerHTML = `
-      <div class="no-selection">
-        <div class="no-selection-icon">◈</div>
-        Select a request to inspect
-      </div>`;
-  }
-
-  function formatTime(iso) {
-    return new Date(iso).toLocaleTimeString('en-GB', { hour12: false });
-  }
-
-  function escHtml(s) {
-    return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-  }
-
-  function escAttr(s) {
-    return JSON.stringify(String(s ?? ''));
-  }
-
-  function copyText(text) {
-    navigator.clipboard.writeText(text).catch(() => {});
-  }
-
-  document.getElementById('endpoint-display').textContent =
-    `${location.origin}/hook/<your-path>`;
-
-  initWS();
-</script>
+      </section>
+    </div>
+  </main>
+  <div id="notice" role="status" hidden></div>
 </body>
 </html>
