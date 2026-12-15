@@ -1,5 +1,7 @@
 # Webhook Inspector
 
+[![CI](https://github.com/amulobaev/webhook-inspector/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/amulobaev/webhook-inspector/actions/workflows/ci.yml)
+
 See exactly what a webhook sender delivered. Point it at `/hook/<path>` and inspect the method, path, headers, query parameters and body in your browser as each request arrives.
 
 ![Webhook Inspector showing six incoming requests and the formatted JSON payload for an order.paid event](docs/images/webhook-inspector.png)

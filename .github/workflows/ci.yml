@@ -1,0 +1,62 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: Python tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+
+      - name: Install and check dependencies
+        run: |
+          python -m pip install -r requirements-dev.txt
+          python -m pip check
+
+      - name: Run tests
+        run: python -m pytest -q
+
+  docker:
+    name: Docker
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build the image
+        run: docker build --tag webhook-inspector:ci .
+
+      - name: Start an isolated instance
+        id: start
+        run: docker run --detach --network none --name inspector-ci webhook-inspector:ci
+
+      - name: Check the viewer and live webhook delivery
+        run: docker exec -i inspector-ci python - < tests/smoke.py
+
+      - name: Show server logs on failure
+        if: failure() && steps.start.outcome == 'success'
+        run: docker logs inspector-ci
+
+      - name: Remove the container
+        if: always() && steps.start.outcome == 'success'
+        run: docker rm --force inspector-ci
